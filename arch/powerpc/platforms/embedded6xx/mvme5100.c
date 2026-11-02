@@ -144,7 +144,7 @@ static int __init mvme5100_add_bridge(struct device_node *dev)
 		return 0;
 	}
 
-	pr_info("mvme5100_pic_init: pci_membase: %x\n", pci_membase);
+	pr_info("%s: pci_membase: %x\n", __func__, pci_membase);
 
 	return 0;
 }
