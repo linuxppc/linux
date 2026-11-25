@@ -74,7 +74,7 @@ static int smu_set_fan(int pwm, u8 id, u16 value)
 		*((u16 *)(&buffer[2])) = value;
 		cmd.data_len = 4;
 	} else {
-		if (id > 7)
+		if (id > 5)
 			return -EINVAL;
 		/* Fill argument buffer */
 		memset(buffer, 0, 16);
