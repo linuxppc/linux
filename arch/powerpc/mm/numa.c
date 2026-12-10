@@ -906,12 +906,15 @@ static int __init numa_setup_drmem_lmb(struct drmem_lmb *lmb,
 }
 
 /*
- * Coregroup info is present in associativity property just after
- * primary_domain_index. In dedicated LPARs, coregroup info is present only
- * if primary_domain_index is third from the last or earlier.
+ * Coregroup information follows the primary NUMA domain in the
+ * associativity hierarchy. Shared LPARs have one fewer associativity
+ * level than dedicated LPARs.
  */
 static inline bool has_coregroup_level(int index)
 {
+	if (is_shared_processor())
+		return index > primary_domain_index;
+
 	return index > primary_domain_index + 1;
 }
 
@@ -934,7 +937,7 @@ out:
 	return -1;
 }
 
-static void __init process_cpu_associativity(void)
+void __init process_cpu_associativity(bool first_pass)
 {
 	bool vphn = firmware_has_feature(FW_FEATURE_VPHN);
 	unsigned long i;
@@ -964,7 +967,7 @@ static void __init process_cpu_associativity(void)
 		}
 		if (associativity) {
 			index = detect_and_enable_coregroup(associativity, index);
-			if (numa_enabled) {
+			if (first_pass && numa_enabled) {
 				nid = associativity_to_nid(associativity);
 				initialize_form1_numa_distance(associativity);
 			}
@@ -973,7 +976,7 @@ static void __init process_cpu_associativity(void)
 			of_node_put(cpu_node);
 
 		/* node_set_online() is an UB if 'nid' is negative */
-		if (likely(nid >= 0))
+		if (first_pass && likely(nid >= 0))
 			node_set_online(nid);
 	}
 }
@@ -1008,7 +1011,7 @@ static int __init parse_numa_properties(void)
 	 * init, we need to know the node ids now. This is because
 	 * each node to be onlined must have NODE_DATA etc backing it.
 	 */
-	process_cpu_associativity();
+	process_cpu_associativity(true);
 
 	if (numa_enabled == 0) {
 		pr_warn("disabled by user\n");
@@ -1451,25 +1454,21 @@ device_initcall(topology_update_init);
 
 int cpu_to_coregroup_id(int cpu)
 {
-	int coregroup_id = cpu_to_core_id(cpu);
 	struct device_node *cpunode = NULL;
-	const __be32 *associativity;
-	int index;
+	__be32 tmp[VPHN_ASSOC_BUFSIZE] = {0};
+	const __be32 *associativity = tmp;
+	int index, coregroup_id;
 
-	if (cpu < 0 || cpu > nr_cpu_ids)
+	if (cpu < 0 || cpu >= nr_cpu_ids)
 		return -1;
 
+	coregroup_id = cpu_to_core_id(cpu);
 	if (!coregroup_enabled)
 		goto out;
 
 	if (firmware_has_feature(FW_FEATURE_VPHN)) {
-		__be32 tmp[VPHN_ASSOC_BUFSIZE] = {0};
-
 		if (vphn_get_associativity(cpu, tmp))
 			goto out;
-
-		associativity = tmp;
-
 	} else {
 		cpunode = of_get_cpu_node(cpu, NULL);
 		if (!cpunode)
@@ -1481,12 +1480,15 @@ int cpu_to_coregroup_id(int cpu)
 		goto out;
 
 	index = of_read_number(associativity, 1);
-	if (index > primary_domain_index + 1)
-		coregroup_id = of_read_number(&associativity[index - 1], 1);
+	if (has_coregroup_level(index))
+		coregroup_id = (int)of_read_number(&associativity[primary_domain_index + 1], 1);
 
 out:
 	if (cpunode)
 		of_node_put(cpunode);
+
+	if (coregroup_id == -1)
+		return cpu_to_core_id(cpu);
 
 	return coregroup_id;
 }
