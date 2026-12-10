@@ -941,11 +941,6 @@ static int __init parse_numa_properties(void)
 	const __be32 *associativity;
 	unsigned long i;
 
-	if (numa_enabled == 0) {
-		pr_warn("disabled by user\n");
-		return -1;
-	}
-
 	primary_domain_index = find_primary_domain_index();
 
 	if (primary_domain_index < 0) {
@@ -962,7 +957,7 @@ static int __init parse_numa_properties(void)
 	/*
 	 * If it is FORM2 initialize the distance table here.
 	 */
-	if (affinity_form == FORM2_AFFINITY)
+	if (numa_enabled && affinity_form == FORM2_AFFINITY)
 		initialize_form2_numa_distance_lookup_table();
 
 	/*
@@ -977,9 +972,11 @@ static int __init parse_numa_properties(void)
 		memset(vphn_assoc, 0, VPHN_ASSOC_BUFSIZE * sizeof(__be32));
 
 		if (vphn_get_associativity(i, vphn_assoc) == 0) {
-			nid = associativity_to_nid(vphn_assoc);
-			initialize_form1_numa_distance(vphn_assoc);
 			index = detect_and_enable_coregroup(vphn_assoc, index);
+			if (numa_enabled) {
+				nid = associativity_to_nid(vphn_assoc);
+				initialize_form1_numa_distance(vphn_assoc);
+			}
 		} else {
 			struct device_node *cpu;
 
@@ -993,9 +990,11 @@ static int __init parse_numa_properties(void)
 
 			associativity = of_get_associativity(cpu);
 			if (associativity) {
-				nid = associativity_to_nid(associativity);
 				index = detect_and_enable_coregroup(associativity, index);
-				initialize_form1_numa_distance(associativity);
+				if (numa_enabled) {
+					nid = associativity_to_nid(associativity);
+					initialize_form1_numa_distance(associativity);
+				}
 			}
 			of_node_put(cpu);
 		}
@@ -1003,6 +1002,11 @@ static int __init parse_numa_properties(void)
 		/* node_set_online() is an UB if 'nid' is negative */
 		if (likely(nid >= 0))
 			node_set_online(nid);
+	}
+
+	if (numa_enabled == 0) {
+		pr_warn("disabled by user\n");
+		return -1;
 	}
 
 	get_n_mem_cells(&n_mem_addr_cells, &n_mem_size_cells);
