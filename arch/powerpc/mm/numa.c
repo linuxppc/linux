@@ -906,6 +906,16 @@ static int __init numa_setup_drmem_lmb(struct drmem_lmb *lmb,
 }
 
 /*
+ * Coregroup info is present in associativity property just after
+ * primary_domain_index. In dedicated LPARs, coregroup info is present only
+ * if primary_domain_index is third from the last or earlier.
+ */
+static inline bool has_coregroup_level(int index)
+{
+	return index > primary_domain_index + 1;
+}
+
+/*
  * If hierarchy extends beyond primary_domain_index + 1, then next
  * level corresponds to coregroup.
  */
@@ -915,8 +925,7 @@ static int detect_and_enable_coregroup(const __be32 *associativity, int index)
 		goto out;
 
 	index = of_read_number(associativity, 1);
-
-	if (index > primary_domain_index + 1) {
+	if (has_coregroup_level(index)) {
 		coregroup_enabled = 1;
 		return index;
 	}
