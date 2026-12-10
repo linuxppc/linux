@@ -936,6 +936,7 @@ out:
 
 static int __init parse_numa_properties(void)
 {
+	bool vphn = firmware_has_feature(FW_FEATURE_VPHN);
 	struct device_node *memory, *pci;
 	int default_nid = 0, index = 0;
 	const __be32 *associativity;
@@ -967,37 +968,35 @@ static int __init parse_numa_properties(void)
 	 */
 	for_each_present_cpu(i) {
 		__be32 vphn_assoc[VPHN_ASSOC_BUFSIZE];
+		struct device_node *cpu_node = NULL;
 		int nid = NUMA_NO_NODE;
 
-		memset(vphn_assoc, 0, VPHN_ASSOC_BUFSIZE * sizeof(__be32));
-
-		if (vphn_get_associativity(i, vphn_assoc) == 0) {
-			index = detect_and_enable_coregroup(vphn_assoc, index);
-			if (numa_enabled) {
-				nid = associativity_to_nid(vphn_assoc);
-				initialize_form1_numa_distance(vphn_assoc);
-			}
-		} else {
-			struct device_node *cpu;
-
+		associativity = NULL;
+		if (vphn) {
+			memset(vphn_assoc, 0, VPHN_ASSOC_BUFSIZE * sizeof(__be32));
+			if (vphn_get_associativity(i, vphn_assoc) == 0)
+				associativity = vphn_assoc;
+		}
+		if (!associativity) {
 			/*
 			 * Don't fall back to default_nid yet -- we will plug
 			 * cpus into nodes once the memory scan has discovered
 			 * the topology.
 			 */
-			cpu = of_get_cpu_node(i, NULL);
-			BUG_ON(!cpu);
+			cpu_node = of_get_cpu_node(i, NULL);
+			BUG_ON(!cpu_node);
 
-			associativity = of_get_associativity(cpu);
-			if (associativity) {
-				index = detect_and_enable_coregroup(associativity, index);
-				if (numa_enabled) {
-					nid = associativity_to_nid(associativity);
-					initialize_form1_numa_distance(associativity);
-				}
-			}
-			of_node_put(cpu);
+			associativity = of_get_associativity(cpu_node);
 		}
+		if (associativity) {
+			index = detect_and_enable_coregroup(associativity, index);
+			if (numa_enabled) {
+				nid = associativity_to_nid(associativity);
+				initialize_form1_numa_distance(associativity);
+			}
+		}
+		if (cpu_node)
+			of_node_put(cpu_node);
 
 		/* node_set_online() is an UB if 'nid' is negative */
 		if (likely(nid >= 0))
